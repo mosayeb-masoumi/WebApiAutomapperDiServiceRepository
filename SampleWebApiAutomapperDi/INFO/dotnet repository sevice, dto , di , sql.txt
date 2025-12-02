@@ -1,0 +1,335 @@
+Absolutely! Let’s build a full .NET 8 Web API from scratch, using:
+Controllers
+DTOs
+AutoMapper
+EF Core with SQLite
+Repository & Service layers
+Dependency Injection
+Connection string in appsettings.json
+DI registration in a separate extension class
+I’ll provide all the files so you can create a project and run it immediately.
+
+Project Structure
+
+MyApi/
+│
+├── Program.cs
+├── appsettings.json
+├── Extensions/
+│     └── ServiceCollectionExtensions.cs
+├── Controllers/
+│     └── ProductsController.cs
+├── Models/
+│     └── Product.cs
+├── Data/
+│     └── AppDbContext.cs
+├── Dtos/
+│     ├── ProductDto.cs
+│     └── CreateProductDto.cs
+├── Mapping/
+│     └── MappingProfile.cs
+├── Repositories/
+│     ├── IProductRepository.cs
+│     └── ProductRepository.cs
+└── Services/
+      ├── IProductService.cs
+      └── ProductService.cs
+
+1️⃣ appsettings.json
+
+{
+  "ConnectionStrings": {
+    "DefaultConnection": "Data Source=products.db"
+  },
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "AllowedHosts": "*"
+}
+
+2️⃣ Extensions/ServiceCollectionExtensions.cs
+
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using MyApi.Data;
+using MyApi.Mapping;
+using MyApi.Repositories;
+using MyApi.Services;
+
+namespace MyApi.Extensions;
+
+public static class ServiceCollectionExtensions
+{
+    public static IServiceCollection AddApplicationServices(this IServiceCollection services, string connectionString)
+    {
+        // DbContext
+        services.AddDbContext<AppDbContext>(options =>
+            options.UseSqlite(connectionString));
+
+        // AutoMapper
+        services.AddAutoMapper(typeof(MappingProfile));
+
+        // Repositories
+        services.AddScoped<IProductRepository, ProductRepository>();
+
+        // Services
+        services.AddScoped<IProductService, ProductService>();
+
+        return services;
+    }
+}
+
+3️⃣ Program.cs
+
+using MyApi.Extensions;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Get connection string from appsettings.json
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
+// Register all application services
+builder.Services.AddApplicationServices(connectionString);
+
+// Add controllers
+builder.Services.AddControllers();
+
+// Optional: Swagger
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseHttpsRedirection();
+app.UseAuthorization();
+app.MapControllers();
+
+app.Run();
+
+4️⃣ Data/AppDbContext.cs
+
+using Microsoft.EntityFrameworkCore;
+using MyApi.Models;
+
+namespace MyApi.Data;
+
+public class AppDbContext : DbContext
+{
+    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options) { }
+
+    public DbSet<Product> Products => Set<Product>();
+}
+
+5️⃣ Models/Product.cs
+
+namespace MyApi.Models;
+
+public class Product
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = default!;
+    public decimal Price { get; set; }
+}
+
+6️⃣ Dtos/ProductDto.cs
+
+namespace MyApi.Dtos;
+
+public class ProductDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = default!;
+    public decimal Price { get; set; }
+}
+
+7️⃣ Dtos/CreateProductDto.cs
+
+namespace MyApi.Dtos;
+
+public class CreateProductDto
+{
+    public string Name { get; set; } = default!;
+    public decimal Price { get; set; }
+}
+
+8️⃣ Mapping/MappingProfile.cs
+
+using AutoMapper;
+using MyApi.Models;
+using MyApi.Dtos;
+
+namespace MyApi.Mapping;
+
+public class MappingProfile : Profile
+{
+    public MappingProfile()
+    {
+        CreateMap<Product, ProductDto>();
+        CreateMap<CreateProductDto, Product>();
+    }
+}
+
+9️⃣ Repositories/IProductRepository.cs
+
+using MyApi.Models;
+
+namespace MyApi.Repositories;
+
+public interface IProductRepository
+{
+    Task<IEnumerable<Product>> GetAllAsync();
+    Task<Product?> GetByIdAsync(int id);
+    Task<Product> AddAsync(Product product);
+}
+
+10️⃣ Repositories/ProductRepository.cs
+
+using Microsoft.EntityFrameworkCore;
+using MyApi.Data;
+using MyApi.Models;
+
+namespace MyApi.Repositories;
+
+public class ProductRepository : IProductRepository
+{
+    private readonly AppDbContext _context;
+
+    public ProductRepository(AppDbContext context)
+    {
+        _context = context;
+    }
+
+    public async Task<IEnumerable<Product>> GetAllAsync()
+        => await _context.Products.ToListAsync();
+
+    public async Task<Product?> GetByIdAsync(int id)
+        => await _context.Products.FindAsync(id);
+
+    public async Task<Product> AddAsync(Product product)
+    {
+        _context.Products.Add(product);
+        await _context.SaveChangesAsync();
+        return product;
+    }
+}
+
+11️⃣ Services/IProductService.cs
+
+using MyApi.Dtos;
+
+namespace MyApi.Services;
+
+public interface IProductService
+{
+    Task<IEnumerable<ProductDto>> GetAllAsync();
+    Task<ProductDto?> GetByIdAsync(int id);
+    Task<ProductDto> AddAsync(CreateProductDto dto);
+}
+
+12️⃣ Services/ProductService.cs
+
+using AutoMapper;
+using MyApi.Dtos;
+using MyApi.Models;
+using MyApi.Repositories;
+
+namespace MyApi.Services;
+
+public class ProductService : IProductService
+{
+    private readonly IProductRepository _repo;
+    private readonly IMapper _mapper;
+
+    public ProductService(IProductRepository repo, IMapper mapper)
+    {
+        _repo = repo;
+        _mapper = mapper;
+    }
+
+    public async Task<IEnumerable<ProductDto>> GetAllAsync()
+    {
+        var products = await _repo.GetAllAsync();
+        return _mapper.Map<IEnumerable<ProductDto>>(products);
+    }
+
+    public async Task<ProductDto?> GetByIdAsync(int id)
+    {
+        var product = await _repo.GetByIdAsync(id);
+        return product == null ? null : _mapper.Map<ProductDto>(product);
+    }
+
+    public async Task<ProductDto> AddAsync(CreateProductDto dto)
+    {
+        var product = _mapper.Map<Product>(dto);
+        await _repo.AddAsync(product);
+        return _mapper.Map<ProductDto>(product);
+    }
+}
+
+13️⃣ Controllers/ProductsController.cs
+
+using Microsoft.AspNetCore.Mvc;
+using MyApi.Dtos;
+using MyApi.Services;
+
+namespace MyApi.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class ProductsController : ControllerBase
+{
+    private readonly IProductService _service;
+
+    public ProductsController(IProductService service)
+    {
+        _service = service;
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> GetAll()
+    {
+        var products = await _service.GetAllAsync();
+        return Ok(products);
+    }
+
+    [HttpGet("{id}")]
+    public async Task<IActionResult> GetById(int id)
+    {
+        var product = await _service.GetByIdAsync(id);
+        return product == null ? NotFound() : Ok(product);
+    }
+
+    [HttpPost]
+    public async Task<IActionResult> Create(CreateProductDto dto)
+    {
+        var product = await _service.AddAsync(dto);
+        return CreatedAtAction(nameof(GetById), new { id = product.Id }, product);
+    }
+}
+
+✅ How to Run
+1	Install EF Core CLI if you don’t have it:
+
+dotnet tool install --global dotnet-ef
+2	Add EF Core packages:
+
+dotnet add package Microsoft.EntityFrameworkCore.Sqlite
+dotnet add package Microsoft.EntityFrameworkCore.Design
+dotnet add package AutoMapper.Extensions.Microsoft.DependencyInjection
+dotnet add package Swashbuckle.AspNetCore
+3	Create migration and update database:
+
+PM> add-migration Initials
+PM> update-database
+
+
+
